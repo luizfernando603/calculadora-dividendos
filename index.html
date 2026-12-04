@@ -1,0 +1,634 @@
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+
+const fmtBRL = (v) =>
+  v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const fmtNum = (v, d = 2) =>
+  v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+// Contador que anima suavemente entre valores
+function AnimatedNumber({ value, format = (v) => fmtNum(v), duration = 500 }) {
+  const [display, setDisplay] = useState(value);
+  const fromRef = useRef(value);
+  const rafRef = useRef(null);
+
+  useEffect(() => {
+    const from = fromRef.current;
+    const to = value;
+    const start = performance.now();
+    cancelAnimationFrame(rafRef.current);
+
+    function tick(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(from + (to - from) * eased);
+      if (t < 1) rafRef.current = requestAnimationFrame(tick);
+      else fromRef.current = to;
+    }
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
+  return <>{format(display)}</>;
+}
+
+const TABS = [
+  { id: "cotacao", label: "Cotação", icon: "ti-currency-real" },
+  { id: "rendimentos", label: "Rendimentos", icon: "ti-chart-bar" },
+  { id: "juros", label: "Juros compostos", icon: "ti-trending-up" },
+];
+
+const PERIODOS_DIVIDENDO = [
+  { label: "Por mês", meses: 1 },
+  { label: "Por bimestre", meses: 2 },
+  { label: "Por trimestre", meses: 3 },
+  { label: "Por semestre", meses: 6 },
+  { label: "Por ano", meses: 12 },
+];
+
+export default function MXRF11Calculator() {
+  const [aba, setAba] = useState("cotacao");
+
+  const [preco, setPreco] = useState(9.7);
+  const [dividendoInformado, setDividendoInformado] = useState(0.1);
+  const [periodoDividendo, setPeriodoDividendo] = useState(1);
+  const dividendo = periodoDividendo > 0 ? dividendoInformado / periodoDividendo : 0;
+  const [quantidade, setQuantidade] = useState(100);
+
+  const [aporteMensal, setAporteMensal] = useState(200);
+  const [prazoInformado, setPrazoInformado] = useState(60);
+  const [unidadePrazo, setUnidadePrazo] = useState(1); // 1 = meses, 12 = anos
+  const meses = Math.max(1, prazoInformado * unidadePrazo);
+
+  function handleUnidadePrazoChange(novaUnidade) {
+    const mesesAtuais = prazoInformado * unidadePrazo;
+    const novoValor = Math.max(1, Math.round(mesesAtuais / novaUnidade));
+    setUnidadePrazo(novaUnidade);
+    setPrazoInformado(novoValor);
+  }
+
+  const prazoSlider =
+    unidadePrazo === 1
+      ? { min: 6, max: 360, step: 6 }
+      : { min: 1, max: 30, step: 1 };
+  const [reinvestir, setReinvestir] = useState(true);
+
+  const dyMensal = preco > 0 ? (dividendo / preco) * 100 : 0;
+  const dyAnualComposto = (Math.pow(1 + dividendo / preco, 12) - 1) * 100;
+  const dyAnualSimples = dyMensal * 12;
+
+  const rendMensal = quantidade * dividendo;
+  const patrimonioAtual = quantidade * preco;
+
+  const periodos = [
+    { label: "Mensal", meses: 1, icon: "ti-calendar" },
+    { label: "Bimestral", meses: 2, icon: "ti-calendar" },
+    { label: "Trimestral", meses: 3, icon: "ti-calendar" },
+    { label: "Semestral", meses: 6, icon: "ti-calendar" },
+    { label: "Anual", meses: 12, icon: "ti-calendar-star" },
+  ];
+
+  const simulacao = useMemo(() => {
+    let cotas = quantidade;
+    let caixa = 0;
+    const historico = [{ mes: 0, patrimonio: quantidade * preco }];
+    const passo = Math.max(1, Math.round(meses / 40));
+    for (let m = 1; m <= meses; m++) {
+      const div = cotas * dividendo;
+      if (reinvestir) {
+        cotas += (aporteMensal + div) / preco;
+      } else {
+        cotas += aporteMensal / preco;
+        caixa += div;
+      }
+      if (m % passo === 0 || m === meses) {
+        historico.push({ mes: m, patrimonio: cotas * preco + caixa });
+      }
+    }
+    const patrimonioFinal = cotas * preco + caixa;
+    const totalAportado = quantidade * preco + aporteMensal * meses;
+    const rendaMensalFinal = cotas * dividendo;
+    return { cotas, caixa, patrimonioFinal, totalAportado, rendaMensalFinal, historico };
+  }, [quantidade, dividendo, preco, aporteMensal, meses, reinvestir]);
+
+  return (
+    <div
+      style={{
+        fontFamily: "'Inter', sans-serif",
+        background: "#0A0E12",
+        minHeight: "100vh",
+        color: "#EDF0F5",
+      }}
+    >
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap');
+        @import url('https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/2.47.0/iconfont/tabler-icons.min.css');
+
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        .display { font-family: 'Space Grotesk', sans-serif; }
+
+        @keyframes pulse {
+          0% { box-shadow: 0 0 0 0 rgba(0,214,143,0.55); }
+          70% { box-shadow: 0 0 0 8px rgba(0,214,143,0); }
+          100% { box-shadow: 0 0 0 0 rgba(0,214,143,0); }
+        }
+        @keyframes fadeUp {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in { animation: fadeUp 0.35s ease both; }
+
+        .live-dot {
+          width: 8px; height: 8px; border-radius: 50%;
+          background: #00D68F;
+          animation: pulse 1.8s infinite;
+        }
+
+        .tabbar {
+          display: flex;
+          gap: 4px;
+          background: #10151B;
+          border-radius: 12px;
+          padding: 4px;
+          border: 1px solid #1E252D;
+        }
+        .tab {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          padding: 11px 10px;
+          border: none;
+          border-radius: 9px;
+          background: transparent;
+          color: #7B8494;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: color 0.2s, background 0.2s;
+          font-family: 'Inter', sans-serif;
+        }
+        .tab.active {
+          background: linear-gradient(180deg, #17E0A0, #00B37A);
+          color: #052015;
+          font-weight: 600;
+        }
+        .tab:not(.active):hover { color: #C7CEDA; background: #161C24; }
+        .tab i { font-size: 16px; }
+
+        .card {
+          background: #10151B;
+          border: 1px solid #1E252D;
+          border-radius: 14px;
+          padding: 18px 20px;
+          transition: border-color 0.2s, transform 0.2s;
+        }
+        .card:hover { border-color: #2A323D; }
+
+        .stat {
+          background: linear-gradient(155deg, #10151B 0%, #131A20 100%);
+          border: 1px solid #1E252D;
+          border-radius: 14px;
+          padding: 16px 18px;
+        }
+        .stat-label {
+          font-size: 11px;
+          text-transform: uppercase;
+          letter-spacing: 0.07em;
+          color: #7B8494;
+          font-weight: 500;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          margin-bottom: 8px;
+        }
+        .stat-value {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 22px;
+          font-weight: 700;
+          color: #EDF0F5;
+        }
+        .accent { color: #17E0A0; }
+        .gold { color: #F2B84B; }
+
+        .field-label {
+          font-size: 12px;
+          color: #8B93A1;
+          font-weight: 500;
+          display: flex;
+          justify-content: space-between;
+          margin-bottom: 8px;
+        }
+        .field-input {
+          width: 100%;
+          box-sizing: border-box;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 16px;
+          padding: 12px 14px;
+          border: 1px solid #232B34;
+          border-radius: 10px;
+          background: #0D1216;
+          color: #EDF0F5;
+          transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .field-input:focus {
+          outline: none;
+          border-color: #17E0A0;
+          box-shadow: 0 0 0 3px rgba(23,224,160,0.15);
+        }
+
+        .field-select {
+          font-family: 'Inter', sans-serif;
+          font-size: 13px;
+          font-weight: 500;
+          padding: 0 32px 0 14px;
+          height: 46px;
+          border: 1px solid #232B34;
+          border-radius: 10px;
+          background: #0D1216 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%237B8494' stroke-width='1.5' fill='none' fill-rule='evenodd'/%3E%3C/svg%3E") no-repeat right 12px center;
+          -webkit-appearance: none;
+          appearance: none;
+          color: #EDF0F5;
+          cursor: pointer;
+          transition: border-color 0.2s;
+          flex-shrink: 0;
+        }
+        .field-select:focus {
+          outline: none;
+          border-color: #17E0A0;
+        }
+
+        .slider-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+        .slider-input {
+          width: 108px;
+          flex-shrink: 0;
+          text-align: right;
+          font-size: 14px;
+          padding: 9px 12px;
+        }
+
+        .row-line {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 13px 0;
+          border-bottom: 1px solid #1B222A;
+        }
+        .row-line:last-child { border-bottom: none; }
+        .row-left { display: flex; align-items: center; gap: 10px; color: #C7CEDA; font-size: 14px; }
+        .row-left i { font-size: 16px; color: #4C5665; }
+
+        .switch {
+          position: relative;
+          width: 52px;
+          height: 30px;
+          border-radius: 999px;
+          background: #232B34;
+          border: none;
+          cursor: pointer;
+          transition: background 0.25s;
+          flex-shrink: 0;
+        }
+        .switch.on { background: linear-gradient(90deg,#17E0A0,#00B37A); }
+        .switch-knob {
+          position: absolute;
+          top: 3px; left: 3px;
+          width: 24px; height: 24px;
+          border-radius: 50%;
+          background: #EDF0F5;
+          transition: transform 0.25s cubic-bezier(.4,0,.2,1);
+        }
+        .switch.on .switch-knob { transform: translateX(22px); }
+
+        input[type=range] {
+          -webkit-appearance: none;
+          width: 100%;
+          height: 4px;
+          border-radius: 2px;
+          background: #232B34;
+          outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          width: 16px; height: 16px;
+          border-radius: 50%;
+          background: #17E0A0;
+          cursor: pointer;
+          box-shadow: 0 0 0 4px rgba(23,224,160,0.18);
+        }
+
+        .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        @media (max-width: 480px) { .grid2 { grid-template-columns: 1fr; } }
+      `}</style>
+
+      {/* Header */}
+      <div style={{ padding: "26px 24px 18px", maxWidth: 720, margin: "0 auto" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div
+              style={{
+                width: 42, height: 42, borderRadius: 12,
+                background: "linear-gradient(155deg,#17E0A0,#00B37A)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                color: "#052015", fontWeight: 700, fontSize: 14,
+              }}
+              className="display"
+            >
+              FII
+            </div>
+            <div>
+              <h1 className="display" style={{ fontSize: 20, margin: 0, fontWeight: 600 }}>
+                MXRF11
+              </h1>
+              <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "#7B8494" }}>
+                Calculadora de dividendos e juros compostos
+              </p>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#7B8494" }}>
+            <span className="live-dot" />
+            <span className="mono">{fmtBRL(preco)}</span>
+          </div>
+        </div>
+
+        <div className="tabbar" style={{ marginTop: 20 }}>
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              className={`tab ${aba === t.id ? "active" : ""}`}
+              onClick={() => setAba(t.id)}
+            >
+              <i className={`ti ${t.icon}`} aria-hidden="true" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ padding: "4px 24px 40px", maxWidth: 720, margin: "0 auto" }}>
+        {/* ABA 1 */}
+        {aba === "cotacao" && (
+          <div className="fade-in" style={{ display: "grid", gap: 14 }}>
+            <div className="card" style={{ display: "grid", gap: 16 }}>
+              <div>
+                <label className="field-label">
+                  <span>Preço atual da cota</span><span>R$</span>
+                </label>
+                <input
+                  className="field-input"
+                  type="number"
+                  step="0.01"
+                  value={preco}
+                  onChange={(e) => setPreco(Math.max(0, parseFloat(e.target.value) || 0))}
+                />
+              </div>
+              <div>
+                <label className="field-label">
+                  <span>Dividendo por cota</span><span>R$</span>
+                </label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    className="field-input"
+                    style={{ flex: 1 }}
+                    type="number"
+                    step="0.01"
+                    value={dividendoInformado}
+                    onChange={(e) => setDividendoInformado(Math.max(0, parseFloat(e.target.value) || 0))}
+                  />
+                  <select
+                    className="field-select"
+                    value={periodoDividendo}
+                    onChange={(e) => setPeriodoDividendo(parseInt(e.target.value))}
+                  >
+                    {PERIODOS_DIVIDENDO.map((p) => (
+                      <option key={p.meses} value={p.meses}>{p.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <p style={{ fontSize: 11.5, color: "#7B8494", margin: "8px 2px 0" }}>
+                  Equivale a <span className="mono" style={{ color: "#17E0A0" }}>{fmtBRL(dividendo)}</span> por cota ao mês
+                </p>
+              </div>
+              <div>
+                <label className="field-label">
+                  <span>Quantidade de cotas</span><span>UN</span>
+                </label>
+                <input
+                  className="field-input"
+                  type="number"
+                  step="1"
+                  value={quantidade}
+                  onChange={(e) => setQuantidade(Math.max(0, parseInt(e.target.value) || 0))}
+                />
+              </div>
+            </div>
+
+            <div className="grid2">
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-wallet" aria-hidden="true" />Patrimônio em cotas</div>
+                <div className="stat-value accent">
+                  <AnimatedNumber value={patrimonioAtual} format={fmtBRL} />
+                </div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-percentage" aria-hidden="true" />DY mensal</div>
+                <div className="stat-value gold">
+                  <AnimatedNumber value={dyMensal} format={(v) => `${fmtNum(v)}%`} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ABA 2 */}
+        {aba === "rendimentos" && (
+          <div className="fade-in" style={{ display: "grid", gap: 14 }}>
+            <div className="card">
+              {periodos.map((p) => (
+                <div className="row-line" key={p.label}>
+                  <span className="row-left"><i className={`ti ${p.icon}`} aria-hidden="true" />{p.label}</span>
+                  <span className="mono" style={{ fontSize: 16, fontWeight: 700 }}>
+                    <AnimatedNumber value={rendMensal * p.meses} format={fmtBRL} />
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid2">
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-calculator" aria-hidden="true" />DY anual simples</div>
+                <div className="stat-value">
+                  <AnimatedNumber value={dyAnualSimples} format={(v) => `${fmtNum(v)}%`} />
+                </div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-sparkles" aria-hidden="true" />DY anual composto</div>
+                <div className="stat-value gold">
+                  <AnimatedNumber value={dyAnualComposto} format={(v) => `${fmtNum(v)}%`} />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ABA 3 */}
+        {aba === "juros" && (
+          <div className="fade-in" style={{ display: "grid", gap: 14 }}>
+            <div className="card" style={{ display: "grid", gap: 18 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "#EDF0F5" }}>
+                    Reinvestir dividendos
+                  </div>
+                  <div style={{ fontSize: 12, color: "#7B8494", marginTop: 2 }}>
+                    {reinvestir ? "Dividendos compram novas cotas" : "Dividendos ficam guardados em caixa"}
+                  </div>
+                </div>
+                <button
+                  className={`switch ${reinvestir ? "on" : ""}`}
+                  onClick={() => setReinvestir(!reinvestir)}
+                  aria-label="Alternar reinvestimento de dividendos"
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+
+              <div>
+                <label className="field-label">
+                  <span>Aporte mensal extra</span><span>R$ / mês</span>
+                </label>
+                <div className="slider-row">
+                  <input
+                    type="range" min="0" max="5000" step="50"
+                    value={Math.min(aporteMensal, 5000)}
+                    onChange={(e) => setAporteMensal(parseInt(e.target.value))}
+                  />
+                  <input
+                    className="field-input mono slider-input"
+                    type="number" min="0" step="50"
+                    value={aporteMensal}
+                    onChange={(e) => setAporteMensal(Math.max(0, parseInt(e.target.value) || 0))}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label">
+                  <span>Prazo da simulação</span>
+                </label>
+                <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                  <input
+                    className="field-input mono"
+                    style={{ flex: 1 }}
+                    type="number" min="1" step="1"
+                    value={prazoInformado}
+                    onChange={(e) => setPrazoInformado(Math.max(1, parseInt(e.target.value) || 1))}
+                  />
+                  <select
+                    className="field-select"
+                    value={unidadePrazo}
+                    onChange={(e) => handleUnidadePrazoChange(parseInt(e.target.value))}
+                  >
+                    <option value={1}>Meses</option>
+                    <option value={12}>Anos</option>
+                  </select>
+                </div>
+                <input
+                  type="range"
+                  min={prazoSlider.min}
+                  max={prazoSlider.max}
+                  step={prazoSlider.step}
+                  value={Math.min(prazoInformado, prazoSlider.max)}
+                  onChange={(e) => setPrazoInformado(parseInt(e.target.value))}
+                />
+                <p style={{ fontSize: 11.5, color: "#7B8494", margin: "8px 2px 0" }}>
+                  Equivale a {meses} meses ({fmtNum(meses / 12, 1)} anos)
+                </p>
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="stat-label" style={{ marginBottom: 4 }}>
+                <i className="ti ti-chart-area-line" aria-hidden="true" />Evolução do patrimônio
+              </div>
+              <div style={{ width: "100%", height: 190 }}>
+                <ResponsiveContainer>
+                  <AreaChart data={simulacao.historico} margin={{ top: 10, right: 8, left: 8, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="fillPatrimonio" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#17E0A0" stopOpacity={0.35} />
+                        <stop offset="100%" stopColor="#17E0A0" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <XAxis dataKey="mes" tick={{ fill: "#7B8494", fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{ background: "#10151B", border: "1px solid #232B34", borderRadius: 8, fontSize: 12 }}
+                      labelStyle={{ color: "#7B8494" }}
+                      formatter={(v) => [fmtBRL(v), "Patrimônio"]}
+                      labelFormatter={(m) => `Mês ${m}`}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="patrimonio"
+                      stroke="#17E0A0"
+                      strokeWidth={2}
+                      fill="url(#fillPatrimonio)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="grid2">
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-pig-money" aria-hidden="true" />Patrimônio final</div>
+                <div className="stat-value accent">
+                  <AnimatedNumber value={simulacao.patrimonioFinal} format={fmtBRL} />
+                </div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-cash" aria-hidden="true" />Total aportado</div>
+                <div className="stat-value">
+                  <AnimatedNumber value={simulacao.totalAportado} format={fmtBRL} />
+                </div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-stack" aria-hidden="true" />Cotas acumuladas</div>
+                <div className="stat-value">
+                  <AnimatedNumber value={simulacao.cotas} format={(v) => fmtNum(v, 1)} />
+                </div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><i className="ti ti-calendar-dollar" aria-hidden="true" />Renda mensal final</div>
+                <div className="stat-value gold">
+                  <AnimatedNumber value={simulacao.rendaMensalFinal} format={fmtBRL} />
+                </div>
+              </div>
+            </div>
+
+            {!reinvestir && (
+              <div className="stat fade-in">
+                <div className="stat-label"><i className="ti ti-briefcase" aria-hidden="true" />Dividendos acumulados em caixa</div>
+                <div className="stat-value">
+                  <AnimatedNumber value={simulacao.caixa} format={fmtBRL} />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
